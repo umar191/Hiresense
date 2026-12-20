@@ -35,6 +35,22 @@ const serializeAnalysis = (analysis) => ({
   critique: parseJson(analysis.critique, null),
 });
 
+/**
+ * Site-wide daily cap on AI analyses, so a few users cannot use up the whole
+ * free Gemini quota. Counted from the database, so it survives restarts.
+ * Each analysis uses 2 Gemini requests (analysis + critique).
+ */
+const hasDailyAiBudget = async () => {
+  const limit = Number(process.env.AI_DAILY_LIMIT) || 50;
+  const startOfDay = new Date();
+  startOfDay.setUTCHours(0, 0, 0, 0);
+  const used = await prisma.analysis.count({ where: { createdAt: { gte: startOfDay } } });
+  return used < limit;
+};
+
+const dailyLimitReached = (res) =>
+  res.status(429).json({ error: 'Daily analysis limit for this demo has been reached. Please try again tomorrow.' });
+
 // Run both AI agents and store the result for this resume.
 const runAnalysis = async (resume, jobDescription = '') => {
   const result = await analyzeResume(resume.parsedText, jobDescription);
@@ -87,7 +103,8 @@ export const uploadResume = async (req, res) => {
       return res.status(400).json({ error: 'No file uploaded' });
     }
 
-    const parsedText = (await extractTextFromFile(req.file)).trim();
+    // Postgres text columns reject NUL characters, which PDF extraction can produce.
+    const parsedText = (await extractTextFromFile(req.file)).replace(/\u0000/g, '').trim();
     if (!parsedText) {
       return res.status(422).json({ error: 'No readable text found. Scanned/image-only PDFs are not supported.' });
     }
@@ -111,6 +128,7 @@ export const analyzeResumeContent = async (req, res) => {
   try {
     const resume = await findOwnedResume(req.params.resumeId, req.user.id);
     if (!resume) return notFound(res);
+    if (!(await hasDailyAiBudget())) return dailyLimitReached(res);
 
     res.json(await runAnalysis(resume));
   } catch (error) {
@@ -128,6 +146,7 @@ export const matchWithJD = async (req, res) => {
   try {
     const resume = await findOwnedResume(req.params.resumeId, req.user.id);
     if (!resume) return notFound(res);
+    if (!(await hasDailyAiBudget())) return dailyLimitReached(res);
 
     res.json(await runAnalysis(resume, validation.data));
   } catch (error) {

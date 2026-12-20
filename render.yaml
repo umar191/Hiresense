@@ -1,0 +1,30 @@
+# Render Blueprint for the HireSense API (free plan).
+# Render dashboard → New → Blueprint → pick this repo. You will be asked for the
+# values marked "sync: false". The frontend is deployed separately on Vercel.
+services:
+  - type: web
+    name: hiresense-api
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerContext: ./backend
+    dockerfilePath: ./backend/dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # Neon Postgres connection string (must include ?sslmode=require)
+      - key: DATABASE_URL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      # Your Vercel URL, e.g. https://hiresense.vercel.app
+      - key: CORS_ORIGIN
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      # Site-wide analyses per day (each uses 2 Gemini requests)
+      - key: AI_DAILY_LIMIT
+        value: "50"
+      - key: AI_REQUESTS_PER_HOUR
+        value: "10"

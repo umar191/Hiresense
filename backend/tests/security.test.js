@@ -35,8 +35,9 @@ const fakePrisma = {
   },
   analysis: {
     findFirst: jest.fn(async ({ where }) => db.analyses.find((a) => matches(a, where)) || null),
+    count: jest.fn(async ({ where }) => db.analyses.filter((a) => a.createdAt >= where.createdAt.gte).length),
     create: jest.fn(async ({ data }) => {
-      const row = { id: `a${nextId++}`, ...data };
+      const row = { id: `a${nextId++}`, createdAt: new Date(), ...data };
       db.analyses.push(row);
       return row;
     }),
@@ -160,6 +161,38 @@ describe('input validation', () => {
   });
 });
 
+// ─── Daily AI budget ──────────────────────────────────────────────────────────
+describe('daily AI limit', () => {
+  afterEach(() => {
+    delete process.env.AI_DAILY_LIMIT;
+  });
+
+  it('runs the analysis while under the daily limit', async () => {
+    process.env.AI_DAILY_LIMIT = '5';
+    const res = await request(app).post(`/api/resume/analyze/${aliceResume.id}`).set(auth(alice));
+    expect(res.status).toBe(200);
+    expect(analyzeResume).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns 429 without calling Gemini once today\'s limit is used up', async () => {
+    process.env.AI_DAILY_LIMIT = '2';
+    db.analyses.push({ id: 'a1', resumeId: 'x', createdAt: new Date() }, { id: 'a2', resumeId: 'x', createdAt: new Date() });
+    const res = await request(app).post(`/api/resume/analyze/${aliceResume.id}`).set(auth(alice));
+    expect(res.status).toBe(429);
+    expect(analyzeResume).not.toHaveBeenCalled();
+  });
+
+  it('does not count analyses from previous days', async () => {
+    process.env.AI_DAILY_LIMIT = '1';
+    db.analyses.push({ id: 'old', resumeId: 'x', createdAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000) });
+    const res = await request(app)
+      .post(`/api/resume/match/${aliceResume.id}`)
+      .set(auth(alice))
+      .send({ jobDescription: 'x'.repeat(60) });
+    expect(res.status).toBe(200);
+  });
+});
+
 // ─── Uploads ──────────────────────────────────────────────────────────────────
 describe('uploads', () => {
   it('accepts a PDF, stores only extracted text and no file path', async () => {
@@ -171,6 +204,16 @@ describe('uploads', () => {
     const created = fakePrisma.resume.create.mock.calls[0][0].data;
     expect(created.parsedText).toBe('Parsed resume text');
     expect(created.fileUrl).toBeUndefined();
+  });
+
+  it('strips NUL characters that Postgres cannot store', async () => {
+    extractTextFromFile.mockResolvedValueOnce('Jane\u0000 Doe ₹5 lakh');
+    const res = await request(app)
+      .post('/api/resume/upload')
+      .set(auth(alice))
+      .attach('resume', Buffer.from('%PDF-1.4 fake'), { filename: 'cv.pdf', contentType: 'application/pdf' });
+    expect(res.status).toBe(201);
+    expect(fakePrisma.resume.create.mock.calls[0][0].data.parsedText).toBe('Jane Doe ₹5 lakh');
   });
 
   it('rejects unsupported file types', async () => {

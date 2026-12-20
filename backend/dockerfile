@@ -3,6 +3,9 @@ FROM node:20-alpine
 
 WORKDIR /app
 
+# Prisma's query engine needs OpenSSL on Alpine
+RUN apk add --no-cache openssl
+
 # Install dependencies first (layer cache). Prisma CLI is needed at runtime for migrations.
 COPY package*.json ./
 RUN npm ci --omit=dev && npm install --no-save prisma@5
@@ -14,7 +17,6 @@ COPY . .
 RUN npx prisma generate
 
 # Run as the unprivileged "node" user
-RUN mkdir -p /app/data && chown -R node:node /app/data
 USER node
 
 EXPOSE 5000
