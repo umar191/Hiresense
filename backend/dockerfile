@@ -1,0 +1,23 @@
+# backend/Dockerfile
+FROM node:20-alpine
+
+WORKDIR /app
+
+# Install dependencies first (layer cache). Prisma CLI is needed at runtime for migrations.
+COPY package*.json ./
+RUN npm ci --omit=dev && npm install --no-save prisma@5
+
+# Copy source
+COPY . .
+
+# Generate Prisma client
+RUN npx prisma generate
+
+# Run as the unprivileged "node" user
+RUN mkdir -p /app/data && chown -R node:node /app/data
+USER node
+
+EXPOSE 5000
+
+# Apply database migrations, then start the API
+CMD ["sh", "-c", "npx prisma migrate deploy && node src/index.js"]

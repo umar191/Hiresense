@@ -1,0 +1,49 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  password  String
+  resumes   Resume[]
+  createdAt DateTime @default(now())
+}
+
+model Resume {
+  id             String     @id @default(cuid())
+  userId         String
+  user           User       @relation(fields: [userId], references: [id])
+  fileUrl        String? // legacy: uploaded files are no longer stored on disk
+  originalName   String
+  parsedText     String?
+  structuredData String?
+  version        Int        @default(1)
+  createdAt      DateTime   @default(now())
+  analyses       Analysis[]
+
+  @@index([userId])
+}
+
+model Analysis {
+  id              String   @id @default(cuid())
+  resumeId        String
+  resume          Resume   @relation(fields: [resumeId], references: [id])
+  atsScore        Int?
+  matchScore      Int?
+  jobDescription  String?
+  missingKeywords String?
+  improvements    String?
+  sectionFeedback String?
+  improvedBullets String?
+  details         String?
+  critique        String?
+  createdAt       DateTime @default(now())
+
+  @@index([resumeId])
+}

@@ -1,0 +1,25 @@
+# Secrets — never commit real keys
+.env
+.env.*
+!.env.example
+
+# Dependencies & builds
+node_modules/
+.next/
+out/
+build/
+dist/
+coverage/
+
+# Local databases & user uploads (contain personal data)
+*.db
+*.db-journal
+uploads/
+
+# Logs & OS / editor files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
